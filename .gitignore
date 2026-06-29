@@ -3,3 +3,9 @@
 .dolt/
 *.db
 .beads-credential-key
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.serena/
+.worktrees/

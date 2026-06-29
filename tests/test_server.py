@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import http.client
+import threading
+from collections.abc import Iterator
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from dotmd_viewer.server import make_handler
+
+
+@pytest.fixture
+def markdown_root(tmp_path: Path) -> Path:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (tmp_path / "README.md").write_text("# Home\n\n[Guide](docs/guide.md)\n", encoding="utf-8")
+    (tmp_path / "notes.markdown").write_text("# Notes\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("# Not markdown\n", encoding="utf-8")
+    (docs / "guide.md").write_text(
+        "# Guide\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```python\nprint('hi')\n```\n\n<script>alert(1)</script>\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+@pytest.fixture
+def server(markdown_root: Path) -> Iterator[tuple[str, int]]:
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(markdown_root))
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield srv.server_address[:2]
+    srv.shutdown()
+    thread.join(timeout=5)
+
+
+def get(server: tuple[str, int], path: str) -> tuple[int, str, str]:
+    conn = http.client.HTTPConnection(*server, timeout=5)
+    conn.request("GET", path)
+    response = conn.getresponse()
+    body = response.read().decode("utf-8", "replace")
+    conn.close()
+    return response.status, response.getheader("content-type", ""), body
+
+
+def test_index_includes_nested_markdown(server: tuple[str, int]) -> None:
+    status, content_type, body = get(server, "/")
+    assert status == 200
+    assert content_type.startswith("text/html")
+    assert "README.md" in body
+    assert "docs/guide.md" in body
+    assert "notes.markdown" in body
+
+
+def test_view_renders_markdown_and_escapes_html(server: tuple[str, int]) -> None:
+    status, _, body = get(server, "/view/docs/guide.md")
+    assert status == 200
+    assert "<h1" in body and "Guide" in body
+    assert "<table>" in body
+    assert "codehilite" in body
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
+    assert "<script>alert(1)</script>" not in body
+
+
+def test_traversal_returns_404(server: tuple[str, int]) -> None:
+    status, _, _ = get(server, "/view/../AGENTS.md")
+    assert status == 404
+
+
+def test_non_markdown_returns_404(server: tuple[str, int]) -> None:
+    status, _, _ = get(server, "/view/notes.txt")
+    assert status == 404
+
+
+def test_relative_markdown_links_rewrite_to_view(server: tuple[str, int]) -> None:
+    status, _, body = get(server, "/view/README.md")
+    assert status == 200
+    assert 'href="/view/docs/guide.md"' in body
+
+
+def test_raw_returns_markdown(server: tuple[str, int]) -> None:
+    status, content_type, body = get(server, "/raw/docs/guide.md")
+    assert status == 200
+    assert content_type.startswith("text/markdown")
+    assert "# Guide" in body
