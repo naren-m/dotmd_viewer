@@ -63,6 +63,14 @@ def test_view_renders_markdown_and_escapes_html(server: tuple[str, int]) -> None
     assert "<script>alert(1)</script>" not in body
 
 
+def test_view_has_copy_markdown_button(server: tuple[str, int]) -> None:
+    status, _, body = get(server, "/view/docs/guide.md")
+    assert status == 200
+    assert 'data-copy-source="/raw/docs/guide.md"' in body
+    assert "Copy markdown" in body
+    assert "navigator.clipboard.writeText" in body
+
+
 def test_traversal_returns_404(server: tuple[str, int]) -> None:
     status, _, _ = get(server, "/view/../AGENTS.md")
     assert status == 404

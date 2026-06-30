@@ -132,6 +132,20 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                 text = file_path.read_text(encoding="utf-8", errors="replace")
                 body = render_markdown(text, root, file_path)
                 rel = file_path.relative_to(root).as_posix()
+                raw_url = f"/raw/{quote(rel)}"
+                copy_button = f"""
+<button type="button" data-copy-source="{html.escape(raw_url, quote=True)}">Copy markdown</button>
+<script>
+document.querySelector("[data-copy-source]")?.addEventListener("click", async (event) => {{
+  const button = event.currentTarget;
+  const response = await fetch(button.dataset.copySource);
+  await navigator.clipboard.writeText(await response.text());
+  button.textContent = "Copied";
+  setTimeout(() => button.textContent = "Copy markdown", 1200);
+}});
+</script>
+"""
+                body = copy_button + body
                 self.send_bytes(HTTPStatus.OK, page(rel, root, body, rel), "text/html; charset=utf-8")
                 return
             self.not_found()
