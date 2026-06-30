@@ -50,7 +50,7 @@ def rewrite_markdown_links(text: str, root: Path, current: Path) -> str:
 
 
 def render_markdown(text: str, root: Path, current: Path) -> str:
-    text = rewrite_markdown_links(html.escape(text), root, current)
+    text = rewrite_markdown_links(html.escape(html.unescape(text), quote=False), root, current)
     return markdown.markdown(
         text,
         extensions=["extra", "tables", "fenced_code", "codehilite", "sane_lists", "toc"],

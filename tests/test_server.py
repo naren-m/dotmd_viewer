@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import http.client
+import html
 import threading
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
@@ -16,6 +17,8 @@ def markdown_root(tmp_path: Path) -> Path:
     docs = tmp_path / "docs"
     docs.mkdir()
     (tmp_path / "README.md").write_text("# Home\n\n[Guide](docs/guide.md)\n", encoding="utf-8")
+    (tmp_path / "error.md").write_text('{&quot;error&quot;:&quot;Cluster not found&quot;}\n', encoding="utf-8")
+    (tmp_path / "inline-json.md").write_text('Thin body: `{"error":"Cluster not found"}`\n', encoding="utf-8")
     (tmp_path / "notes.markdown").write_text("# Notes\n", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("# Not markdown\n", encoding="utf-8")
     (docs / "guide.md").write_text(
@@ -59,8 +62,24 @@ def test_view_renders_markdown_and_escapes_html(server: tuple[str, int]) -> None
     assert "<h1" in body and "Guide" in body
     assert "<table>" in body
     assert "codehilite" in body
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
     assert "<script>alert(1)</script>" not in body
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
+
+
+def test_view_decodes_entities_once(server: tuple[str, int]) -> None:
+    status, _, body = get(server, "/view/error.md")
+
+    assert status == 200
+    assert '{"error":"Cluster not found"}' in html.unescape(body)
+    assert "&amp;quot;" not in body
+
+
+def test_view_keeps_inline_json_quotes_readable(server: tuple[str, int]) -> None:
+    status, _, body = get(server, "/view/inline-json.md")
+
+    assert status == 200
+    assert '{"error":"Cluster not found"}' in html.unescape(body)
+    assert "&amp;quot;" not in body
 
 
 def test_view_has_copy_markdown_button(server: tuple[str, int]) -> None:
