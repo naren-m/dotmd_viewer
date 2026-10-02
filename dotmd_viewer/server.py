@@ -22,14 +22,26 @@ def is_markdown(path: Path) -> bool:
 
 
 def safe_path(root: Path, rel: str) -> Path | None:
+    rel_path = Path(unquote(rel))
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        return None
+    logical = root / rel_path
     try:
-        candidate = (root / unquote(rel)).resolve()
-        candidate.relative_to(root)
+        parent = logical.parent.resolve(strict=True)
+        parent.relative_to(root)
+        target = logical.resolve(strict=True)
     except (OSError, ValueError):
         return None
-    if not candidate.is_file() or not is_markdown(candidate):
+    # A file symlink published in the root may point outside it.
+    # A symlink directory must not, or the URL can walk out of the tree.
+    if not logical.is_symlink():
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return None
+    if not target.is_file() or not is_markdown(logical) or not is_markdown(target):
         return None
-    return candidate
+    return logical
 
 
 def rewrite_markdown_links(text: str, root: Path, current: Path) -> str:

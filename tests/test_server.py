@@ -141,3 +141,36 @@ def test_raw_returns_markdown(server: tuple[str, int]) -> None:
     assert status == 200
     assert content_type.startswith("text/markdown")
     assert "# Guide" in body
+
+
+def test_view_follows_in_root_symlink(server: tuple[str, int], markdown_root: Path) -> None:
+    outside = markdown_root.parent / "outside.md"
+    outside.write_text("# Outside\n\nlinked-body\n", encoding="utf-8")
+    (markdown_root / "linked.md").symlink_to(outside)
+
+    status, _, body = get(server, "/view/linked.md")
+    assert status == 200
+    assert "linked-body" in body
+    raw_status, _, raw = get(server, "/raw/linked.md")
+    assert raw_status == 200
+    assert "linked-body" in raw
+    _, _, index = get(server, "/")
+    assert "linked.md" in index
+
+    outside.unlink()
+    status, _, body = get(server, "/view/linked.md")
+    assert status == 404
+    assert "linked-body" not in body
+    _, _, index = get(server, "/")
+    assert "linked.md" not in index
+
+
+def test_symlink_directory_outside_root_returns_404(server: tuple[str, int], markdown_root: Path) -> None:
+    secret = markdown_root.parent / "secret"
+    secret.mkdir()
+    (secret / "hidden.md").write_text("secret-body\n", encoding="utf-8")
+    (markdown_root / "escape").symlink_to(secret)
+
+    status, _, body = get(server, "/view/escape/hidden.md")
+    assert status == 404
+    assert "secret-body" not in body
