@@ -13,6 +13,8 @@ from pygments.formatters import HtmlFormatter
 
 MARKDOWN_SUFFIXES = {".md", ".markdown"}
 MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)]+)(\))")
+MERMAID_FENCE_RE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
+MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.1.0/dist/mermaid.esm.min.mjs"
 
 
 def is_markdown(path: Path) -> bool:
@@ -49,13 +51,44 @@ def rewrite_markdown_links(text: str, root: Path, current: Path) -> str:
     return MD_LINK_RE.sub(replace, text)
 
 
+def lift_mermaid_fences(text: str) -> tuple[str, list[str]]:
+    diagrams: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        diagrams.append(match.group(1).strip("\r\n"))
+        return f"\n\nMERMAIDBLOCK{len(diagrams) - 1}END\n\n"
+
+    return MERMAID_FENCE_RE.sub(replace, text), diagrams
+
+
+def restore_mermaid_blocks(rendered: str, diagrams: list[str]) -> str:
+    for index, diagram in enumerate(diagrams):
+        token = f"MERMAIDBLOCK{index}END"
+        block = f'<pre class="mermaid">{html.escape(diagram)}</pre>'
+        rendered = rendered.replace(f"<p>{token}</p>", block).replace(token, block)
+    return rendered
+
+
 def render_markdown(text: str, root: Path, current: Path) -> str:
+    text, diagrams = lift_mermaid_fences(text)
     text = rewrite_markdown_links(html.escape(html.unescape(text), quote=False), root, current)
-    return markdown.markdown(
+    rendered = markdown.markdown(
         text,
         extensions=["extra", "tables", "fenced_code", "codehilite", "sane_lists", "toc"],
         extension_configs={"codehilite": {"guess_lang": False}},
     )
+    return restore_mermaid_blocks(rendered, diagrams)
+
+
+def mermaid_script(body: str) -> str:
+    if '<pre class="mermaid">' not in body:
+        return ""
+    return f"""<script type="module">
+import mermaid from "{MERMAID_URL}";
+mermaid.initialize({{ startOnLoad: false, securityLevel: "strict" }});
+await mermaid.run({{ querySelector: ".mermaid" }});
+</script>
+"""
 
 
 def page(title: str, root: Path, body: str, current: str = "") -> bytes:
@@ -78,11 +111,13 @@ th, td {{ border: 1px solid #d0d7de; padding: .4rem .6rem; }}
 tr:nth-child(even) {{ background: #f6f8fa; }}
 pre, code {{ font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }}
 pre {{ overflow-x: auto; padding: 1rem; background: #f6f8fa; border-radius: 6px; }}
+pre.mermaid {{ background: transparent; padding: 0; text-align: center; }}
 blockquote {{ border-left: .25rem solid #d0d7de; margin-left: 0; padding-left: 1rem; color: #57606a; }}
 {css}
 </style>
 <nav><a href="/">Index</a><span>{html.escape(str(root))}</span>{path}</nav>
 <main>{body}</main>
+{mermaid_script(body)}
 </html>
 """.encode()
 

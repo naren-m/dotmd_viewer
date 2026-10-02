@@ -21,6 +21,21 @@ def markdown_root(tmp_path: Path) -> Path:
     (tmp_path / "inline-json.md").write_text('Thin body: `{"error":"Cluster not found"}`\n', encoding="utf-8")
     (tmp_path / "notes.markdown").write_text("# Notes\n", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("# Not markdown\n", encoding="utf-8")
+    (tmp_path / "diagram.md").write_text(
+        "# Flow\n\n"
+        "```mermaid\n"
+        "graph TD\n"
+        "  A-->B\n"
+        "```\n\n"
+        "```python\n"
+        "print('hi')\n"
+        "```\n\n"
+        "```mermaid\n"
+        "graph LR\n"
+        "  X[<img src=x onerror=alert(1)>]-->Y\n"
+        "```\n",
+        encoding="utf-8",
+    )
     (docs / "guide.md").write_text(
         "# Guide\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```python\nprint('hi')\n```\n\n<script>alert(1)</script>\n",
         encoding="utf-8",
@@ -80,6 +95,21 @@ def test_view_keeps_inline_json_quotes_readable(server: tuple[str, int]) -> None
     assert status == 200
     assert '{"error":"Cluster not found"}' in html.unescape(body)
     assert "&amp;quot;" not in body
+
+
+def test_view_renders_mermaid_diagrams(server: tuple[str, int]) -> None:
+    status, _, body = get(server, "/view/diagram.md")
+
+    assert status == 200
+    assert body.count('<pre class="mermaid">') == 2
+    assert "graph TD" in body
+    assert "A--&gt;B" in body
+    assert "codehilite" in body
+    assert 'securityLevel: "strict"' in body
+    assert "mermaid.esm.min.mjs" in body
+    assert "<img" not in body
+    assert "&lt;img src=x onerror=alert(1)&gt;" in body
+    assert "&amp;lt;img" not in body
 
 
 def test_view_has_copy_markdown_button(server: tuple[str, int]) -> None:

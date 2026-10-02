@@ -32,6 +32,8 @@ Open:
 http://127.0.0.1:8000/
 ```
 
+Fenced `mermaid` blocks render as diagrams in the browser. The page loads Mermaid 12.1.0 from jsDelivr and runs it with `securityLevel: "strict"`.
+
 Defaults:
 
 ```bash
